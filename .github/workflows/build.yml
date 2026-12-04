@@ -1,60 +1,104 @@
-name: Build Cross-Platform App
+name: Cross-Platform Build
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build for ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        include:
-          - os: windows-latest
-            artifact_name: School-map-windows.exe
-          - os: ubuntu-22.0.4
-            artifact_name: School-map-linux
-          - os: macos-latest
-            artifact_name: School-map-macos
-
+  build-ubuntu-mint:
+    name: Build Ubuntu 22.04 (Linux Mint)
+    runs-on: ubuntu-22.04
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v4
-    
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.14'
-      
-    - name: Install dependencies
-      shell: bash
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install pyinstaller
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install system Qt/XCB dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-cursor0 libxcb-xinerama0 libgl1 libxkbcommon-x11-0
+      - name: Build with PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          pyinstaller --onefile --windowed --name "School-Map-Ubuntu-22.04" --add-data "assets:assets" main.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: School-Map-Ubuntu-22.04
+          path: dist/School-Map-Ubuntu-22.04
 
-    - name: Run PyInstaller
-      shell: bash
-      run: |
-        pyinstaller -Fwn "School-map-windows.exe" main.py
+  build-arch:
+    name: Build Arch Linux
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Python and build dependencies
+        run: |
+          pacman -Syu --noconfirm python python-pip binutils libxkbcommon-x11 libxcb mesa
+      - name: Build with PyInstaller
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt pyinstaller
+          .venv/bin/pyinstaller --onefile --windowed --name "School-Map-ArchLinux" --add-data "assets:assets" main.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: School-Map-ArchLinux
+          path: dist/School-Map-ArchLinux
 
-    - name: Rename artifacts for Unix systems
-      shell: bash
-      run: |
-        if [ "${{ matrix.os }}" = "ubuntu-22.0.4" ]; then
-          mv "dist/School-map-windows.exe" "dist/School-map-linux"
-        elif [ "${{ matrix.os }}" = "macos-latest" ]; then
-          mv "dist/School-map-windows.exe" "dist/School-map-macos"
-        fi
+  build-windows:
+    name: Build Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build with PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          pyinstaller --onefile --windowed --name "School-Map-Windows" --add-data "assets;assets" main.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: School-Map-Windows
+          path: dist/School-Map-Windows.exe
 
-    - name: Create Release and Upload Artifact
-      uses: softprops/action-gh-release@v2
-      with:
-        files: dist/${{ matrix.artifact_name }}
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  build-macos:
+    name: Build macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build with PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          pyinstaller --onefile --windowed --name "School-Map-macOS" --add-data "assets:assets" main.py
+          zip -r dist/School-Map-macOS.zip "dist/School-Map-macOS.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: School-Map-macOS
+          path: dist/School-Map-macOS.zip
+
+  release:
+    needs: [build-ubuntu-mint, build-arch, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*

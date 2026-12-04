@@ -40,7 +40,6 @@ class DatabaseManager:
 
         self.connection.commit()
 
-
     def user_exists(self, username: str) -> bool:
         """This method checks for user in table users
 
@@ -51,7 +50,9 @@ class DatabaseManager:
         """
 
         o = self.cur.execute(
-            'SELECT * FROM users WHERE username = ?', (username,))
+            'SELECT * FROM users WHERE username = ?',
+            (username,)
+        )
 
         return len(o.fetchall()) != 0
 
@@ -325,6 +326,21 @@ class DatabaseManager:
                 (user_id,)
             ).fetchone()[0]
         return '{}'
+
+    def update_school(self, school: str, user_id: int) -> None:
+        """Updates school by user id
+
+        :param school: School name to set
+        :type school: str
+        :param user_id: User id to update
+        :type user_id: int
+        """
+
+        self.cur.execute(
+            'UPDATE users SET school = ? WHERE id = ?',
+            (school, user_id)
+        )
+        self.connection.commit()
 
     def close_connection(self) -> None:
         """Closes database connection"""
